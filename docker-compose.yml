@@ -1,0 +1,86 @@
+version: '3.9'
+
+services:
+
+  # ── Banco de dados MySQL ────────────────────────────────
+  db:
+    image: mysql:8.0
+    container_name: jurisflow_db
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: db_processos_judiciais
+      MYSQL_ROOT_PASSWORD: secret
+      MYSQL_USER: jurisflow
+      MYSQL_PASSWORD: secret
+    ports:
+      - "3306:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+    networks:
+      - jurisflow_net
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-psecret"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Backend Laravel (PHP 8.3) ───────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: jurisflow_backend
+    restart: unless-stopped
+    working_dir: /var/www
+    volumes:
+      - ./backend:/var/www
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+      DB_CONNECTION: mysql
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_DATABASE: db_processos_judiciais
+      DB_USERNAME: jurisflow
+      DB_PASSWORD: secret
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - jurisflow_net
+
+  # ── Nginx (proxy para o Laravel) ───────────────────────
+  nginx:
+    image: nginx:alpine
+    container_name: jurisflow_nginx
+    restart: unless-stopped
+    ports:
+      - "8000:80"
+    volumes:
+      - ./backend:/var/www
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf
+    depends_on:
+      - backend
+    networks:
+      - jurisflow_net
+
+  # ── Frontend React ──────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: jurisflow_frontend
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      - nginx
+    networks:
+      - jurisflow_net
+
+volumes:
+  db_data:
+
+networks:
+  jurisflow_net:
+    driver: bridge
